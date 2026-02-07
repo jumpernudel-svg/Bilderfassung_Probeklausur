@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Klausur-Simulator: Bilderfassung (Dynamisch)</title>
+    <style>
+        /* --- MOODLE ORIGINAL STYLES --- */
+        :root {
+            --moodle-blue: #0f6cb4;
+            --moodle-bg: #f2f2f2;
+            --q-bg: #e7f3f5;
+            --q-border: #bce8f1;
+            --text-color: #333;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            background-color: var(--moodle-bg);
+            margin: 0;
+            color: var(--text-color);
+            padding-bottom: 50px;
+        }
+
+        /* HEADER & TIMER */
+        header { background: white; padding: 15px 20px; border-bottom: 1px solid #ccc; }
+        h1 { font-size: 1.5rem; margin: 0 0 5px 0; font-weight: normal; }
+        h2 { font-size: 1.1rem; margin: 0; color: #555; font-weight: 300; }
+
+        .timer-container {
+            display: flex; justify-content: flex-end; padding: 10px 20px;
+            position: sticky; top: 0; z-index: 100; background: rgba(242,242,242,0.9);
+        }
+        .timer-badge {
+            background: white; border: 1px solid #aaa; padding: 5px 10px;
+            border-radius: 3px; font-weight: bold; color: #d9534f;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        /* LAYOUT */
+        .content-wrapper {
+            display: flex; max-width: 1400px; margin: 0 auto; padding: 20px; gap: 20px;
+        }
+        .main-column { flex: 1; }
+        .sidebar-column { width: 260px; flex-shrink: 0; }
+
+        /* QUESTION BLOCK */
+        .que { display: flex; margin-bottom: 30px; }
+        
+        .info {
+            width: 110px; background: #f8f9fa; border: 1px solid #dee2e6;
+            padding: 10px; font-size: 0.85em; color: #555; flex-shrink: 0;
+            margin-right: 15px; border-radius: 4px;
+        }
+        .info .no { font-size: 1.5em; font-weight: bold; display: block; margin-bottom: 5px; }
+        
+        .content {
+            flex: 1; background: var(--q-bg); border: 1px solid var(--q-border);
+            padding: 20px; border-radius: 4px; position: relative;
+        }
+        .qtext { font-size: 1.05rem; margin-bottom: 20px; line-height: 1.5; }
+        
+        /* INPUTS */
+        .editor-mock {
+            width: 100%; border: 1px solid #ccc; background: white; min-height: 150px;
+            margin-bottom: 10px; padding: 10px; font-family: monospace;
+        }
+        .toolbar { background: #f5f5f5; border-bottom: 1px solid #ccc; padding: 5px; font-size: 0.8em; color: #555; margin-bottom: 5px;}
+        
+        label { display: block; margin-bottom: 10px; cursor: pointer; }
+        input[type="radio"], input[type="checkbox"] { margin-right: 8px; transform: scale(1.2); }
+        
+        select { padding: 5px; border: 1px solid #ccc; min-width: 200px; }
+        table td { padding: 8px 5px; border-bottom: 1px solid #ddd; }
+
+        /* SOLUTION BOX */
+        .solution-toggle {
+            margin-top: 15px; font-size: 0.9em; text-decoration: underline; 
+            cursor: pointer; color: #0f6cb4;
+        }
+        .solution-content {
+            display: none; margin-top: 10px; padding: 15px; 
+            background: #d4edda; border: 1px solid #c3e6cb; color: #155724; border-radius: 4px;
+        }
+
+        /* NAVIGATION BUTTONS */
+        .nav-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+        .qnbutton {
+            text-align: center; background: white; border: 1px solid #ccc; padding: 5px 0;
+            cursor: pointer; font-size: 12px; border-radius: 4px; position: relative;
+        }
+        .qnbutton.active { border: 2px solid black; font-weight: bold; }
+        .qnbutton.answered { background-color: #e2e2e2; }
+
+        .controls { margin-top: 20px; display: flex; justify-content: space-between; }
+        .btn {
+            background: #f8f9fa; border: 1px solid #ccc; padding: 10px 20px; 
+            cursor: pointer; border-radius: 4px;
+        }
+        .btn-primary { background: #0f6cb4; color: white; border-color: #0b528a; }
+
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Bilderfassung und -bearbeitung WiSe25</h1>
+    <h2>Online-Klausur (Dynamischer Trainer)</h2>
+</header>
+
+<div class="timer-container">
+    <div class="timer-badge">Zeit: <span id="timer">01:30:00</span></div>
+</div>
+
+<div class="content-wrapper">
+    <div class="main-column" id="question-container">
+        </div>
+
+    <div class="sidebar-column">
+        <div style="background: white; border: 1px solid #dee2e6; padding: 15px;">
+            <h4>Test-Navigation</h4>
+            <div class="nav-grid" id="nav-grid"></div>
+            <br>
+            <button onclick="initQuiz()" class="btn" style="width:100%">Neuen Versuch starten</button>
+            <p style="font-size:0.8em; color:#666; margin-top:10px;">
+                Hinweis: Beim Neustart werden Zahlen & Szenarien neu generiert!
+            </p>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- ZUFALLSGENERATOREN ---
+    function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+    function randArr(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    // --- FRAGEN-LOGIK (DIE MAGIE) ---
+    // Jede Frage ist eine Funktion, die ein Objekt zurückgibt. 
+    // So wird jedes Mal eine NEUE Version der Frage erzeugt.
+
+    const generators = [
+        // Frage 1
+        () => {
+            const isHigh = Math.random() > 0.5;
+            return {
+                id: 1, points: 4, type: 'editor',
+                text: `Wodurch zeichnen sich <b>${isHigh ? 'High-Key' : 'Low-Key'}</b>-Bilder aus? Beschreiben Sie Tonwerte und Histogramm.`,
+                sol: isHigh ? 
+                    "High-Key: Helle Tonwerte dominieren, kaum Tiefen. Histogramm-Schwerpunkt rechts." : 
+                    "Low-Key: Dunkle Tonwerte dominieren, Licht nur als Akzent. Histogramm-Schwerpunkt links."
+            };
+        },
+        // Frage 2
+        () => ({
+            id: 2, points: 2, type: 'editor',
+            text: "Unterscheiden Sie „Spitzlichter“ von „Lichtern“ (echte Stellen).",
+            sol: "Spitzlichter: Papierweiß (0%), keine Information. Lichter: Hellste Stellen MIT Zeichnung (erster druckender Ton)."
+        }),
+        // Frage 3
+        () => ({
+            id: 3, points: 2, type: 'editor',
+            text: "Woran erkennt man im Histogramm ein korrekt belichtetes Bild (voller Umfang)?",
+            sol: "Histogramm nutzt volle Breite (0-255), berührt links/rechts den Boden, kein Clipping (Abschneiden) an den Rändern."
+        }),
+        // Frage 4
+        () => ({
+            id: 4, points: 3, type: 'mc',
+            text: "Welche Bedeutung hat der Begriff <b>„letzter druckender Tonwert“</b>?",
+            options: [
+                "Höchster im Druck stabil übertragener Tonwert (Tiefen)",
+                "Niedrigster im Druck stabil übertragener Tonwert (Lichter)",
+                "Das Papierweiß",
+                "Der unbedruckte Bedruckstoff"
+            ],
+            sol: "Höchster im Druck stabil übertragener Tonwert (ca. 95-98%)."
+        }),
+        // Frage 5
+        () => ({
+            id: 5, points: 2, type: 'mc',
+            text: "Was bedeutet der <b>erste druckende Ton</b> für die Lichterzeichnung?",
+            options: [
+                "Lichter müssen auf den ersten druckenden Ton gesetzt werden (z.B. 3%), damit sie nicht wegbrechen.",
+                "Spitzlichter müssen auf 3% gesetzt werden.",
+                "Der erste Ton ist immer 0%."
+            ],
+            sol: "Lichter müssen auf den ersten druckenden Ton gesetzt werden."
+        }),
+        // Frage 6 (Platzhalter)
+        () => ({ id: 6, points: 0, type: 'text', text: "Platzhalter / Frage nicht im Screenshot vorhanden.", sol: "-" }),
+        // Frage 7
+        () => ({
+            id: 7, points: 5, type: 'editor',
+            text: "Beschreiben Sie Aufbau eines Durchlichtdensitometers und die Messgröße.",
+            sol: "Lichtquelle -> Optik -> Probe (Film) -> Filter -> Empfänger -> Logarithmierer. Messgröße: Optische Dichte (dimensionslos)."
+        }),
+        // Frage 8
+        () => ({
+            id: 8, points: 3, type: 'match',
+            text: "Ordnen Sie die Dichteumfänge zu (Hoch nach Niedrig).",
+            pairs: [
+                {k: "Originaldia", v: "Sehr hoch (3.5-4.0)"},
+                {k: "Fotoabzug / Offsetdruck", v: "Niedriger (ca. 2.0)"}
+            ],
+            sol: "Originaldia > Duplikat > Aufsichtsvorlagen (Papier/Druck)"
+        }),
+        // Frage 9
+        () => ({
+            id: 9, points: 3, type: 'editor',
+            text: "Formel für den Reflexionsgrad (Remissionsgrad) R.",
+            sol: "R = I_r / I_0  (Reflektiertes Licht geteilt durch eingestrahltes Licht)."
+        }),
+        // Frage 10 (VARIATION)
+        () => {
+            const askSub = Math.random() > 0.5;
+            return {
+                id: 10, points: 3, type: 'checkbox',
+                text: `Wählen Sie alle Farben mit <b>${askSub ? 'subtraktiver' : 'additiver'}</b> Wirkung aus.`,
+                options: ["Cyan", "Rot", "Magenta", "Grün", "Yellow", "Blau", "Black"],
+                sol: askSub ? "Cyan, Magenta, Yellow, Black" : "Rot, Grün, Blau"
+            };
+        },
+        // Frage 11 (VARIATION)
+        () => {
+            const target = randArr([{c:"Cyan", f:"Rot"}, {c:"Magenta", f:"Grün"}, {c:"Gelb", f:"Blau"}]);
+            return {
+                id: 11, points: 2, type: 'mc',
+                text: `Welchen Filter verwenden Sie am Densitometer zur Messung von <b>${target.c}</b>?`,
+                options: ["Rot", "Grün", "Blau", "Visuell"],
+                sol: target.f + " (Komplementärfarbe)"
+            };
+        },
+        // Frage 12
+        () => ({
+            id: 12, points: 3, type: 'cloze',
+            text: "Spektralfotometer bestehen aus einem [Basisgerät] und einem [Lichtzerleger]. Bei Dioden-Arrays nutzt man ein [Gitter].",
+            sol: "Densitometer + Monochromator. Bauteil: Beugungsgitter."
+        }),
+        // Frage 13
+        () => ({
+            id: 13, points: 4, type: 'match',
+            text: "Scanner-Bauteile zuordnen:",
+            pairs: [
+                {k: "A/D-Wandler", v: "Differenzierbare Helligkeitsstufen (Bit-Tiefe)"},
+                {k: "Optik/Sensor", v: "Detailwiedergabe / Auflösung"},
+                {k: "CCD-Zeile (Kalibrierung)", v: "Streifenfreiheit"}
+            ],
+            sol: "Siehe Zuordnung links."
+        }),
+        // Frage 14
+        () => ({
+            id: 14, points: 4, type: 'editor',
+            text: "Vergleich Dichteumfang Scanner vs. Vorlage: Was muss gelten?",
+            sol: "Dmax(Scanner) >= Dmax(Vorlage). Sonst saufen die Tiefen ab (werden flächig schwarz/Rauschen)."
+        }),
+        // Frage 15 (VARIATION - MATH)
+        () => {
+            const raster = randArr([60, 70, 80]); // L/cm
+            const vf = randArr([1, 2]); // Skalierung
+            const qf = 2;
+            const resultLcm = raster * qf * vf;
+            const resultPPI = Math.round(resultLcm * 2.54);
+            return {
+                id: 15, points: 2, type: 'editor',
+                text: `Berechnen Sie die Scanauflösung [ppi].<br>Raster: <b>${raster} L/cm</b><br>Qualitätsfaktor: <b>${qf}</b><br>Vergrößerung: <b>${vf*100}%</b>`,
+                sol: `Rechnung: ${raster} * ${qf} * ${vf} = ${resultLcm} Px/cm. <br>In PPI: ${resultLcm} * 2,54 = <b>${resultPPI} ppi</b>.`
+            };
+        },
+        // Frage 16
+        () => ({ id: 16, points: 1, type: 'editor', text: "Formel für den Qualitätsfaktor QF.", sol: "QF = Scanauflösung / (Rasterweite * Vergrößerungsfaktor)" }),
+        // Frage 17
+        () => ({ id: 17, points: 2, type: 'editor', text: "Unterer Grenzwert für QF? Begründung.", sol: "1,41 (Wurzel 2). Wegen der geometrischen Abdeckung bei 45 Grad Rasterwinkelung (Nyquist)." }),
+        // Frage 18
+        () => ({
+            id: 18, points: 3, type: 'match',
+            text: "Wellenlängen zuordnen:",
+            pairs: [{k:"400-500nm", v:"Blau"}, {k:"500-600nm", v:"Grün"}, {k:"600-700nm", v:"Rot"}],
+            sol: "Kurz=Blau, Mittel=Grün, Lang=Rot"
+        }),
+        // Frage 19 (Logik)
+        () => ({
+            id: 19, points: 4, type: 'match',
+            text: "Lichtzusammensetzung: Was wird reflektiert/durchgelassen?",
+            pairs: [{k:"Blaue Folie", v:"Lässt Blau durch"}, {k:"Cyan Farbe", v:"Reflektiert Blau+Grün"}, {k:"Gelbe Farbe", v:"Reflektiert Rot+Grün"}],
+            sol: "Folie = Transmission eigener Farbe. Farbe = Remission eigener Anteile (Weiß minus Absorbtion)."
+        }),
+        // Frage 20 (VARIATION - LOGIK)
+        () => {
+            const scen = randArr([
+                {foil:"Blau", absorb:"Gelb"}, 
+                {foil:"Rot", absorb:"Cyan"}, 
+                {foil:"Grün", absorb:"Magenta"}
+            ]);
+            return {
+                id: 20, points: 4, type: 'mc',
+                text: `Sie betrachten CMYK-Felder durch eine <b>${scen.foil}e</b> Farbfolie. Welche Druckfarbe wirkt schwarz?`,
+                options: ["Cyan", "Magenta", "Gelb", "Schwarz"],
+                sol: `<b>${scen.absorb}</b>. (Weil ${scen.absorb} das Licht der Folie (${scen.foil}) absorbiert und nichts zurückwirft).`
+            };
+        },
+        // Frage 21
+        () => ({ id: 21, points: 3, type: 'editor', text: "Tonwerte für neutrales 70% Grau bei idealisierten Farben?", sol: "Cyan 70%, Magenta 70%, Gelb 70%." }),
+        // Frage 22
+        () => ({ id: 22, points: 1, type: 'mc', text: "Was ist der Farbreiz?", options: ["Die physikalisch messbare Strahlung", "Die Empfindung im Gehirn"], sol: "Die physikalische Strahlung (Licht)." }),
+        // Frage 23 (Platzhalter)
+        () => ({ id: 23, points: 0, type: 'text', text: "Platzhalter", sol: "-" }),
+        // Frage 24 (VARIATION - MATH GCR)
+        () => {
+            const c = randInt(20,90);
+            const m = randInt(20,90);
+            const y = randInt(20,90);
+            const min = Math.min(c,m,y);
+            return {
+                id: 24, points: 6, type: 'editor',
+                text: `Berechnen Sie den Unbuntaufbau (GCR) für: <b>C=${c}, M=${m}, Y=${y}, K=0</b>.<br>Wie lauten die neuen Werte?`,
+                sol: `Grauanteil = ${min} (Minimum).<br>Neues K = ${min}.<br>Neues C = ${c-min}, Neues M = ${m-min}, Neues Y = ${y-min}.`
+            };
+        },
+        // Frage 25
+        () => ({
+            id: 25, points: 1, type: 'mc',
+            text: "Was bedeutet <b>Schwarzbreite</b>?",
+            options: ["Ob Schwarz auch in bunten Farben gedruckt wird (GCR)", "Ob Schwarz nur im Graubereich druckt (UCR)"],
+            sol: "Regelt den Einsatz von Schwarz in gesättigten, bunten Farben."
+        }),
+        // Frage 26
+        () => ({
+            id: 26, points: 4, type: 'match',
+            text: "Formate zuordnen:",
+            pairs: [{k:"Verlustbehaftet", v:"JPG"}, {k:"Verlustfrei", v:"TIFF/PSD"}, {k:"Bitmap/Strich", v:"TIFF CCITT"}],
+            sol: "JPG=Lossy, TIFF=Lossless"
+        }),
+        // Frage 27
+        () => ({ id: 27, points: 1, type: 'mc', text: "Was ist Tone-Mapping?", options: ["HDR zu SDR Konvertierung", "SDR zu HDR", "Schwarzweiß-Wandlung"], sol: "Anpassung von HDR Bildern an SDR Bildschirme." }),
+        // Frage 28
+        () => ({ id: 28, points: 2, type: 'editor', text: "Was bedeutet PQ (im Kontext HDR)?", sol: "Perceptual Quantizer (Helligkeitskurve angepasst an menschliches Auge)." }),
+        // Frage 29
+        () => ({ id: 29, points: 4, type: 'editor', text: "Empfohlenes Format für Bildarchivierung (Druck)?", sol: "TIFF (oder PSD). Gründe: Verlustfrei (LZW), CMYK-Support, Ebenen, 16-Bit Tiefe." })
+    ];
+
+    // --- APP STATE ---
+    let currentQuestions = []; // Hier speichern wir die generierten Fragen für diesen Durchlauf
+    let currentIdx = 0;
+    let timerInterval;
+
+    function initQuiz() {
+        // Generiere neue Fragen
+        currentQuestions = generators.map(gen => gen());
+        currentIdx = 0;
+        
+        // Timer Reset
+        clearInterval(timerInterval);
+        let seconds = 90 * 60;
+        const timerEl = document.getElementById('timer');
+        timerInterval = setInterval(() => {
+            seconds--;
+            const h = Math.floor(seconds / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            const s = seconds % 60;
+            timerEl.textContent = `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+        }, 1000);
+
+        // Navigation bauen
+        renderNav();
+        // Erste Frage zeigen
+        renderQuestion(0);
+    }
+
+    function renderNav() {
+        const grid = document.getElementById('nav-grid');
+        grid.innerHTML = '';
+        currentQuestions.forEach((q, idx) => {
+            const btn = document.createElement('div');
+            btn.className = 'qnbutton';
+            btn.textContent = q.id;
+            btn.onclick = () => renderQuestion(idx);
+            btn.id = `nav-${idx}`;
+            grid.appendChild(btn);
+        });
+    }
+
+    function renderQuestion(idx) {
+        currentIdx = idx;
+        const q = currentQuestions[idx];
+        const container = document.getElementById('question-container');
+
+        // Nav Highlight update
+        document.querySelectorAll('.qnbutton').forEach(b => b.classList.remove('active'));
+        document.getElementById(`nav-${idx}`).classList.add('active');
+
+        // HTML für Input bauen
+        let inputHTML = '';
+        if (q.type === 'editor') {
+            inputHTML = `
+                <div class="editor-mock">
+                    <div class="toolbar">Fett | Kursiv | Liste | Tabelle</div>
+                    <textarea style="width:100%; height:120px; border:none; outline:none;" placeholder="Ihre Antwort..."></textarea>
+                </div>`;
+        } else if (q.type === 'mc') {
+            q.options.forEach(opt => {
+                inputHTML += `<label><input type="radio" name="g${idx}"> ${opt}</label>`;
+            });
+        } else if (q.type === 'checkbox') {
+            q.options.forEach(opt => {
+                inputHTML += `<label><input type="checkbox"> ${opt}</label>`;
+            });
+        } else if (q.type === 'match') {
+            inputHTML += `<table>`;
+            q.pairs.forEach(pair => {
+                inputHTML += `<tr><td>${pair.k}</td><td><select><option>Wählen...</option><option>${pair.v}</option><option>Falsche Option A</option></select></td></tr>`;
+            });
+            inputHTML += `</table>`;
+        } else if (q.type === 'cloze') {
+             inputHTML += `<div style="background:white; padding:10px; border:1px solid #ccc;">${q.text.replace(/\[.*?\]/g, '<select><option>???</option></select>')}</div>`;
+        } else {
+            inputHTML = `<p>${q.text}</p>`;
+        }
+
+        container.innerHTML = `
+            <div class="que">
+                <div class="info">
+                    <span class="no">Frage ${q.id}</span>
+                    <span class="state">Nicht beantwortet</span>
+                    <div style="margin-top:10px; border-top:1px solid #ddd; padding-top:5px;">
+                        Punkte: ${q.points},00
+                    </div>
+                </div>
+                <div class="content">
+                    <div class="qtext">${q.text}</div>
+                    ${inputHTML}
+                    
+                    <div class="solution-toggle" onclick="this.nextElementSibling.style.display='block'">
+                        Lösung anzeigen (Training)
+                    </div>
+                    <div class="solution-content">
+                        <strong>Lösung:</strong><br>${q.sol}
+                    </div>
+                </div>
+            </div>
+            
+            <div class="controls">
+                <button class="btn" onclick="prevQ()" ${idx===0?'disabled':''}>Zurück</button>
+                <button class="btn btn-primary" onclick="nextQ()">Weiter</button>
+            </div>
+        `;
+    }
+
+    function nextQ() {
+        if (currentIdx < currentQuestions.length - 1) renderQuestion(currentIdx + 1);
+    }
+    function prevQ() {
+        if (currentIdx > 0) renderQuestion(currentIdx - 1);
+    }
+
+    // Starten
+    initQuiz();
+
+</script>
+</body>
+</html>
